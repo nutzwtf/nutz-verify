@@ -187,16 +187,11 @@ func (e *Engine) sync(ctx context.Context, status *Synced) ([]twab.Transfer, err
 		e.progress("%s", repaired)
 	}
 
-	from := e.dep.TokenBlock
-	if last, ok := c.Last(); ok {
-		from = last.BlockNumber + 1
-	}
-	if from <= through.Number {
-		e.progress("cache: syncing blocks %d..%d", from, through.Number)
-	}
-
 	synced, err := c.Sync(ctx, e.reader, through, cache.SyncOptions{
 		Chunk: uint64(e.opts.SyncChunk),
+		Begin: func(from uint64) {
+			e.progress("cache: syncing blocks %d..%d", from, through.Number)
+		},
 		Progress: func(block uint64) {
 			e.progress("cache: through block %d of %d", block, through.Number)
 		},

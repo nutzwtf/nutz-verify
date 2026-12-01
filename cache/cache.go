@@ -36,8 +36,9 @@ import (
 	"github.com/nutzwtf/nutz-verify/chain"
 )
 
-// FileName is the log inside the Cache directory. One file, because the Cache holds one
-// stream: the Distributor's own logs are a handful of requests and are read live.
+// FileName is the log inside the Cache directory. One log, because the Cache holds one
+// stream: the Distributor's own logs are a handful of requests and are read live. Its one
+// companion, MarkFileName, is a hint about blocks with no transfer, never history.
 const FileName = "transfers.log"
 
 // Layout. Every offset below is fixed so a record's position is arithmetic.
@@ -197,6 +198,7 @@ func Dir(chainID uint64, token chain.Address) (string, error) {
 
 // Cache is one open transfer log. A single process writes it at a time; Open takes a lock.
 type Cache struct {
+	dir    string
 	file   *os.File
 	writer *bufio.Writer
 
@@ -235,12 +237,21 @@ func Open(dir string, opts Options) (*Cache, error) {
 		return nil, err
 	}
 
-	c := &Cache{file: file, writer: bufio.NewWriterSize(file, bufferSize), start: opts.Start}
+	c := &Cache{dir: dir, file: file, writer: bufio.NewWriterSize(file, bufferSize), start: opts.Start}
 
 	if err := c.load(opts); err != nil {
 		file.Close()
 
 		return nil, err
+	}
+
+	// A fresh or repaired log no longer holds what the mark says was read through.
+	if opts.Fresh || c.repaired != nil {
+		if err := c.dropMark(); err != nil {
+			file.Close()
+
+			return nil, err
+		}
 	}
 
 	return c, nil

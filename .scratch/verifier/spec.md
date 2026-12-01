@@ -136,7 +136,7 @@ Flags: `--rpc` (repeatable; disagreement is INDETERMINATE), `--finality latest|s
 
 ## 9. Cache
 
-`${XDG_CACHE_HOME:-~/.cache}/nutz-verify/<chainId>-<token>/`. Fixed 124-byte stride: `[120-byte payload][4-byte CRC32C]`, payload `(blockNumber, blockHash, timestamp, from, to, value)`. Fixed file header with magic, format version, chain id and contract address, so a file from the wrong chain is rejected loudly rather than answering confidently. No sidecar manifest — the CRC chain plus each record's block number make the log self-describing.
+`${XDG_CACHE_HOME:-~/.cache}/nutz-verify/<chainId>-<token>/`. Fixed 124-byte stride: `[120-byte payload][4-byte CRC32C]`, payload `(blockNumber, blockHash, timestamp, from, to, value)`. Fixed file header with magic, format version, chain id and contract address, so a file from the wrong chain is rejected loudly rather than answering confidently. No sidecar manifest — the CRC chain plus each record's block number make the log self-describing. One sidecar hint since v0.6.1, `through`: the block the last whole sync read through and its hash, so a token that has been quiet is not read again on every run; it is trusted only while the chain still has that block, and a missing or damaged one costs a re-read (ADR-0008).
 
 Truncate-to-last-valid-record on open; batched fsync on a checkpoint interval, never per record. Reorg: binary-search the fixed stride for the fork block, `Truncate(i * 124)`, fsync. Durability requirements are weak by construction — the log caches public data, so damage must be *detected*, not survived.
 

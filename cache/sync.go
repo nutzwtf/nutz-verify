@@ -29,6 +29,10 @@ type SyncOptions struct {
 	// Chunk is how many blocks each read covers. Zero for the default.
 	Chunk uint64
 
+	// Begin, when set, is called once with the first block the Sync reads, when it reads
+	// any: after the newest record, or after the mark.
+	Begin func(from uint64)
+
 	// Progress, when set, is called after every chunk with the block the Cache now
 	// reaches. The load test and the CLI's sync command both want to show something moving.
 	Progress func(block uint64)
@@ -63,9 +67,9 @@ type Synced struct {
 // reorg, and they are checked when a tip reaches them.
 //
 // Between the last held transfer and tip there may be blocks that carried none, and
-// nothing in the file says they were read. Those blocks are read again next time; that is
-// the price of the log being self-describing with no manifest, and it is bounded by how
-// long the token has been quiet.
+// nothing in the log says they were read. The mark does (MarkFileName): a whole Sync ends
+// by recording tip and its hash, and the next one starts after it when the chain still has
+// that block, so a quiet token is not read again on every run (ADR-0008).
 func (c *Cache) Sync(ctx context.Context, src Source, tip chain.Block, opts SyncOptions) (Synced, error) {
 	if tip.Hash == (chain.Hash{}) {
 		return Synced{}, errors.New("cache: sync needs a tip with a block hash; resolve one with Head first")
@@ -91,6 +95,22 @@ func (c *Cache) Sync(ctx context.Context, src Source, tip chain.Block, opts Sync
 		}
 
 		from = last.BlockNumber + 1
+	}
+
+	// The mark skips the quiet blocks after the newest record, if the chain still has it.
+	// One past the tip is a stricter finality than last time, and this tip cannot vouch
+	// for it; the Sync reads up to tip and marks that instead.
+	if m, ok := c.readMark(); ok && m.number >= from && m.number <= tip.Number {
+		block, err := src.BlockByNumber(ctx, m.number)
+		if err != nil {
+			return synced, fmt.Errorf("cache: checking the mark at block %d: %w", m.number, err)
+		}
+		if block.Hash == m.hash {
+			from = m.number + 1
+		}
+	}
+	if opts.Begin != nil && from <= tip.Number {
+		opts.Begin(from)
 	}
 
 	for start := from; start <= tip.Number; {
@@ -123,6 +143,14 @@ func (c *Cache) Sync(ctx context.Context, src Source, tip chain.Block, opts Sync
 		}
 
 		start = end + 1
+	}
+
+	// Every record through tip on disk first, then the mark that says so.
+	if err := c.checkpoint(); err != nil {
+		return synced, err
+	}
+	if err := c.writeMark(tip); err != nil {
+		return synced, err
 	}
 
 	return synced, nil
@@ -198,6 +226,10 @@ func (c *Cache) Truncate(block uint64) (int64, error) {
 
 	keep, err := c.firstAtOrAbove(block)
 	if err != nil {
+		return 0, err
+	}
+	// Whatever is dropped, the blocks from block on are to be read again.
+	if err := c.dropMark(); err != nil {
 		return 0, err
 	}
 	dropped := c.count - keep
