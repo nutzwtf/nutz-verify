@@ -45,6 +45,13 @@ type Node struct {
 
 	mu       sync.Mutex
 	requests int
+	queries  []LogQuery
+}
+
+// LogQuery is one eth_getLogs the node answered: the contract and the inclusive range.
+type LogQuery struct {
+	Address  chain.Address
+	From, To uint64
 }
 
 // Ledger is what ledger(kind, id) answers for one Epoch.
@@ -241,6 +248,10 @@ func (n *Node) getLogs(fromHex, toHex, address, topic0 string) (any, error) {
 		return nil, err
 	}
 
+	n.mu.Lock()
+	n.queries = append(n.queries, LogQuery{Address: chain.Address(common20(address)), From: from, To: to})
+	n.mu.Unlock()
+
 	out := []wireLog{}
 	for _, l := range n.logs {
 		block, err := parseQuantity(l.BlockNumber)
@@ -348,6 +359,26 @@ func (n *Node) Requests() int {
 	defer n.mu.Unlock()
 
 	return n.requests
+}
+
+// LogQueries is every eth_getLogs the node has answered, in order.
+func (n *Node) LogQueries() []LogQuery {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	return append([]LogQuery(nil), n.queries...)
+}
+
+// common20 is a 0x-prefixed address as bytes; a malformed one is the zero address, which
+// no test's contract is.
+func common20(s string) [20]byte {
+	var a [20]byte
+	b, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(s), "0x"))
+	if err == nil && len(b) == 20 {
+		copy(a[:], b)
+	}
+
+	return a
 }
 
 // ----------------------------------------------------------------- log builders

@@ -93,7 +93,7 @@ func (e *Engine) standingRoot(ctx context.Context, id, from, to uint64) (*chain.
 			id, e.tip.Finality, to, from-1)
 	}
 
-	roots, err := e.reader.Roots(ctx, from, to)
+	roots, err := e.roots(ctx, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func (e *Engine) searchBack(ctx context.Context, want func(chain.RootPosted) (bo
 			lo = hi - span
 		}
 
-		roots, err := e.reader.Roots(ctx, lo, hi)
+		roots, err := e.roots(ctx, lo, hi)
 		if err != nil {
 			return chain.RootPosted{}, false, err
 		}
@@ -208,10 +208,10 @@ func (e *Engine) searchBack(ctx context.Context, want func(chain.RootPosted) (bo
 // This is Walk's read, and it is the one spec §7 says the Dispute window does not afford:
 // a header per Root, from deploy.
 func (e *Engine) standingRoots(ctx context.Context, first, last uint64) (map[uint64]chain.RootPosted, error) {
-	roots, err := e.reader.Roots(ctx, e.dep.DistributorBlock, e.tip.Block.Number)
-	if err != nil {
+	if err := e.distributorLogs(ctx); err != nil {
 		return nil, err
 	}
+	roots := e.distRoots
 
 	out := map[uint64]chain.RootPosted{}
 	for _, posted := range roots {
@@ -250,4 +250,15 @@ func (e *Engine) deployEpoch(ctx context.Context) (uint64, error) {
 	e.first = &first
 
 	return first, nil
+}
+
+// roots is the RootPosted stream in the inclusive block range: from the Engine's held copy
+// once it has one, which a Compute always has, and otherwise from the chain, so a run that
+// only looks for the latest Root still reads a few pages back from the tip and no more.
+func (e *Engine) roots(ctx context.Context, from, to uint64) ([]chain.RootPosted, error) {
+	if e.distLoaded {
+		return e.rootsIn(from, to), nil
+	}
+
+	return e.reader.Roots(ctx, from, to)
 }

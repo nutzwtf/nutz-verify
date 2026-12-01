@@ -94,7 +94,8 @@ The Cache lives at `${XDG_CACHE_HOME:-~/.cache}/nutz-verify/<chainId>-<token>/`.
 for a dense token takes weeks to build on the public endpoint and minutes to catch up once
 warm; see [the spec](.scratch/verifier/spec.md#9-cache) for the measurements. Beside the log,
 `through` records the block the last sync read through, so a quiet token is not read again
-on every run; deleting it is always safe and costs one re-read.
+on every run, and `distributor.json` holds the Distributor's Root and exclusion logs the same
+way. Deleting either is always safe and costs one re-read.
 
 ## Install
 

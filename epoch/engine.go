@@ -78,6 +78,11 @@ type Engine struct {
 	floor  uint64
 
 	first *uint64 // deployEpoch, memoized
+
+	// Set by distributorLogs, once: the Distributor's two streams through the tip.
+	distLoaded     bool
+	distExclusions []chain.Exclusion
+	distRoots      []chain.RootPosted
 }
 
 // New binds an Engine to a Reader, a tip the caller resolved with Reader.Head, the
@@ -263,10 +268,10 @@ func (e *Engine) load(ctx context.Context) error {
 		return err
 	}
 
-	stream, err := e.reader.Exclusions(ctx, e.dep.DistributorBlock, e.tip.Block.Number)
-	if err != nil {
+	if err := e.distributorLogs(ctx); err != nil {
 		return err
 	}
+	stream := append([]chain.Exclusion(nil), e.distExclusions...)
 
 	curve, err := e.reader.LaunchCurve(ctx, e.tip.Block.Number)
 	if err != nil {
